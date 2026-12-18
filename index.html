@@ -1,0 +1,192 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#25213b">
+  <meta name="description" content="Panel administrativo de KelebekStore">
+  <title>Administración | KelebekStore</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/favicon.png" type="image/png">
+  <link rel="stylesheet" href="css/admin.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="icons/logo-app.png" alt="KelebekStore">
+      <div>
+        <h1>KelebekStore</h1>
+        <p>Panel de administración</p>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section id="login-section" class="panel">
+      <h2>Acceso al administrador</h2>
+      <p>Inicia sesión con tu cuenta autorizada.</p>
+
+      <form id="login-form">
+        <label for="email">Correo electrónico</label>
+        <input id="email" type="email" autocomplete="username" required>
+
+        <label for="password">Contraseña</label>
+        <input id="password" type="password"
+          autocomplete="current-password" required>
+
+        <button type="submit">Iniciar sesión</button>
+        <p id="login-message" role="status"></p>
+      </form>
+    </section>
+
+    <section id="admin-section" class="hidden">
+      <div class="welcome">
+        <div>
+          <h2>Administración</h2>
+          <p id="admin-email"></p>
+        </div>
+        <button id="logout-button" class="secondary">
+          Cerrar sesión
+        </button>
+      </div>
+
+      <nav class="tabs" aria-label="Administración">
+        <button class="tab active" data-tab="products">Productos</button>
+        <button class="tab" data-tab="categories">Categorías</button>
+        <button class="tab" data-tab="offers">Ofertas</button>
+      </nav>
+
+      <section id="products-tab" class="tab-content">
+        <div class="section-heading">
+          <h3>Productos</h3>
+          <button id="new-product-button">Nuevo producto</button>
+        </div>
+
+        <form id="product-form" class="panel hidden">
+          <h3 id="product-form-title">Nuevo producto</h3>
+          <input type="hidden" id="product-id">
+
+          <label for="product-name">Nombre</label>
+          <input id="product-name" required maxlength="120">
+
+          <label for="product-category">Categoría</label>
+          <select id="product-category">
+            <option value="">Sin categoría</option>
+          </select>
+
+          <label for="product-description">Descripción</label>
+          <textarea id="product-description" rows="3"></textarea>
+
+          <label for="product-price">Precio</label>
+          <input id="product-price" type="number" min="0"
+            step="0.01" required>
+
+          <label for="product-compare-price">Precio anterior (opcional)</label>
+          <input id="product-compare-price" type="number"
+            min="0" step="0.01">
+
+          <label for="product-stock">Existencias</label>
+          <input id="product-stock" type="number" min="0"
+            step="1" value="0" required>
+
+          <label for="product-image">Fotografía</label>
+          <input id="product-image" type="file"
+            accept="image/jpeg,image/png,image/webp,image/avif">
+
+          <label class="check-label">
+            <input id="product-available" type="checkbox" checked>
+            Disponible para la venta
+          </label>
+
+          <label class="check-label">
+            <input id="product-active" type="checkbox" checked>
+            Mostrar en la tienda
+          </label>
+
+          <div class="form-actions">
+            <button type="submit">Guardar producto</button>
+            <button type="button" id="cancel-product"
+              class="secondary">Cancelar</button>
+          </div>
+          <p id="product-message" role="status"></p>
+        </form>
+
+        <div id="products-list" class="panel">
+          <p>Cargando productos...</p>
+        </div>
+      </section>
+
+      <section id="categories-tab" class="tab-content hidden">
+        <div class="section-heading">
+          <h3>Categorías</h3>
+          <button id="new-category-button">Nueva categoría</button>
+        </div>
+        <form id="category-form" class="panel hidden">
+          <input type="hidden" id="category-id">
+          <label for="category-name">Nombre</label>
+          <input id="category-name" required maxlength="80">
+          <label for="category-description">Descripción</label>
+          <textarea id="category-description" rows="2"></textarea>
+          <label class="check-label">
+            <input id="category-active" type="checkbox" checked>
+            Categoría activa
+          </label>
+          <div class="form-actions">
+            <button type="submit">Guardar categoría</button>
+            <button type="button" id="cancel-category"
+              class="secondary">Cancelar</button>
+          </div>
+          <p id="category-message" role="status"></p>
+        </form>
+        <div id="categories-list" class="panel">
+          <p>Cargando categorías...</p>
+        </div>
+      </section>
+
+      <section id="offers-tab" class="tab-content hidden">
+        <div class="section-heading">
+          <h3>Ofertas</h3>
+          <button id="new-offer-button">Nueva oferta</button>
+        </div>
+        <form id="offer-form" class="panel hidden">
+          <input type="hidden" id="offer-id">
+          <label for="offer-product">Producto</label>
+          <select id="offer-product" required></select>
+          <label for="offer-title">Título de la oferta</label>
+          <input id="offer-title" required maxlength="120">
+          <label for="offer-discount">Descuento (%)</label>
+          <input id="offer-discount" type="number"
+            min="0" max="100" step="1" required>
+          <label for="offer-start">Fecha de inicio</label>
+          <input id="offer-start" type="datetime-local" required>
+          <label for="offer-end">Fecha de finalización</label>
+          <input id="offer-end" type="datetime-local" required>
+          <label class="check-label">
+            <input id="offer-active" type="checkbox" checked>
+            Oferta activa
+          </label>
+          <div class="form-actions">
+            <button type="submit">Guardar oferta</button>
+            <button type="button" id="cancel-offer"
+              class="secondary">Cancelar</button>
+          </div>
+          <p id="offer-message" role="status"></p>
+        </form>
+        <div id="offers-list" class="panel">
+          <p>Cargando ofertas...</p>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <footer>
+    <p>KelebekStore · Administración</p>
+  </footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/config.js"></script>
+  <script src="js/admin.js"></script>
+  <script src="js/install.js"></script>
+</body>
+</html>
