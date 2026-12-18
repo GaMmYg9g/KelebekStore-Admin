@@ -74,11 +74,14 @@ button.danger {
 }
 
 .brand img {
-  width: 48px;
-  height: 48px;
-  object-fit: contain;
+  width: 60px;
+  height: 60px;
+  object-fit: cover;
+  object-position: center;
   border-radius: 10px;
-  background: white;
+  background: transparent;
+  padding: 0;
+  flex-shrink: 0;
 }
 
 .brand h1,
