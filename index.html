@@ -78,25 +78,21 @@
           <label for="product-description">Descripción</label>
           <textarea id="product-description" rows="3"></textarea>
 
-          <label for="product-price">Precio</label>
-          <input id="product-price" type="number" min="0"
-            step="0.01" required>
-
-          <label for="product-compare-price">Precio anterior (opcional)</label>
-          <input id="product-compare-price" type="number"
+          <label for="product-price">Precio en CUP (opcional)</label>
+          <input id="product-price" type="number"
             min="0" step="0.01">
 
-          <label for="product-stock">Existencias</label>
-          <input id="product-stock" type="number" min="0"
-            step="1" value="0" required>
+          <label for="product-price-usd">Precio en USD (opcional)</label>
+          <input id="product-price-usd" type="number"
+            min="0" step="0.01">
 
           <label for="product-image">Fotografía</label>
           <input id="product-image" type="file"
             accept="image/jpeg,image/png,image/webp,image/avif">
 
           <label class="check-label">
-            <input id="product-available" type="checkbox" checked>
-            Disponible para la venta
+            <input id="product-soldout" type="checkbox">
+            Marcar como agotado
           </label>
 
           <label class="check-label">
