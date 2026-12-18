@@ -13,6 +13,75 @@ let offers = [];
 
 const BUCKET = "product-images";
 
+// ---------- VISTA PREVIA DE IMAGEN ----------
+
+let previewObjectURL = null;
+
+function showImagePreview(url) {
+  const image = $("image-preview");
+  const container = $("image-preview-container");
+
+  if (!image || !container || !url) return;
+
+  image.src = url;
+  container.hidden = false;
+}
+
+function clearImagePreview() {
+  if (previewObjectURL) {
+    URL.revokeObjectURL(previewObjectURL);
+    previewObjectURL = null;
+  }
+
+  const image = $("image-preview");
+  const container = $("image-preview-container");
+
+  if (image) image.removeAttribute("src");
+  if (container) container.hidden = true;
+}
+
+if ($("product-image")) {
+  $("product-image").addEventListener("change", () => {
+    const file = $("product-image").files[0];
+
+    if (previewObjectURL) {
+      URL.revokeObjectURL(previewObjectURL);
+      previewObjectURL = null;
+    }
+
+    if (!file) {
+      clearImagePreview();
+      return;
+    }
+
+    const allowedTypes = [
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+      "image/avif"
+    ];
+
+    if (
+      !allowedTypes.includes(file.type) ||
+      file.size > 5 * 1024 * 1024
+    ) {
+      clearImagePreview();
+
+      message(
+        "product-message",
+        "La imagen debe ser JPG, PNG, WEBP o AVIF y pesar máximo 5 MB."
+      );
+
+      $("product-image").value = "";
+      return;
+    }
+
+    previewObjectURL = URL.createObjectURL(file);
+    showImagePreview(previewObjectURL);
+    message("product-message", "");
+  });
+}
+
 // ---------- UTILIDADES ----------
 
 function message(id, text) {
@@ -60,7 +129,10 @@ function formatPrices(product) {
 
 function publicImage(path) {
   if (!path) return "";
-  return db.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
+
+  return db.storage
+    .from(BUCKET)
+    .getPublicUrl(path).data.publicUrl;
 }
 
 function showLogin() {
@@ -91,10 +163,12 @@ async function checkAdmin() {
   if (permissionError || data !== true) {
     await db.auth.signOut();
     showLogin();
+
     message(
       "login-message",
       "Esta cuenta no tiene permisos de administrador."
     );
+
     return;
   }
 
@@ -120,6 +194,7 @@ $("login-form").addEventListener("submit", async (event) => {
       "login-message",
       "No se pudo iniciar sesión. Revisa tus datos y permisos."
     );
+
     return;
   }
 
@@ -284,6 +359,7 @@ $("category-form").addEventListener("submit", async (event) => {
       "category-message",
       "Error al guardar la categoría: " + result.error.message
     );
+
     return;
   }
 
@@ -374,12 +450,16 @@ $("new-product-button").addEventListener("click", () => {
   $("product-soldout").checked = false;
   $("product-active").checked = true;
   $("product-form-title").textContent = "Nuevo producto";
+
+  clearImagePreview();
+
   $("product-form").classList.remove("hidden");
   message("product-message", "");
 });
 
 $("cancel-product").addEventListener("click", () => {
   $("product-form").classList.add("hidden");
+  clearImagePreview();
 });
 
 $("product-form").addEventListener("submit", async (event) => {
@@ -437,6 +517,7 @@ $("product-form").addEventListener("submit", async (event) => {
         "product-message",
         "La imagen debe ser JPG, PNG, WEBP o AVIF y pesar máximo 5 MB."
       );
+
       return;
     }
 
@@ -456,6 +537,7 @@ $("product-form").addEventListener("submit", async (event) => {
         "product-message",
         "No se pudo subir la imagen: " + uploadError.message
       );
+
       return;
     }
 
@@ -483,12 +565,15 @@ $("product-form").addEventListener("submit", async (event) => {
       "product-message",
       "Error al guardar: " + result.error.message
     );
+
     return;
   }
 
   $("product-form").classList.add("hidden");
   $("product-form").reset();
   $("product-id").value = "";
+
+  clearImagePreview();
 
   await loadProducts();
   message("product-message", "Producto guardado correctamente.");
@@ -507,15 +592,19 @@ $("products-list").addEventListener("click", async (event) => {
     $("product-category").value = product.category_id || "";
     $("product-description").value = product.description || "";
 
-    $("product-price").value =
-      product.price ?? "";
-
-    $("product-price-usd").value =
-      product.price_usd ?? "";
+    $("product-price").value = product.price ?? "";
+    $("product-price-usd").value = product.price_usd ?? "";
 
     $("product-soldout").checked = !product.is_available;
     $("product-active").checked = product.is_active;
     $("product-image").value = "";
+
+    if (product.image_path) {
+      clearImagePreview();
+      showImagePreview(publicImage(product.image_path));
+    } else {
+      clearImagePreview();
+    }
 
     $("product-form-title").textContent = "Editar producto";
     $("product-form").classList.remove("hidden");
@@ -602,12 +691,17 @@ $("offer-form").addEventListener("submit", async (event) => {
   const end = new Date($("offer-end").value);
   const discount = Number($("offer-discount").value);
 
-  if (!Number.isFinite(discount) || discount < 0 ||
-      discount > 100 || end <= start) {
+  if (
+    !Number.isFinite(discount) ||
+    discount < 0 ||
+    discount > 100 ||
+    end <= start
+  ) {
     message(
       "offer-message",
       "Revisa el descuento y las fechas de la oferta."
     );
+
     return;
   }
 
@@ -633,6 +727,7 @@ $("offer-form").addEventListener("submit", async (event) => {
       "offer-message",
       "Error al guardar la oferta: " + result.error.message
     );
+
     return;
   }
 
