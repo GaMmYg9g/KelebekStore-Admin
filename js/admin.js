@@ -41,7 +41,21 @@ function escapeHTML(value = "") {
 }
 
 function money(value) {
-  return Number(value || 0).toFixed(2);
+  return Number(value).toFixed(2);
+}
+
+function formatPrices(product) {
+  const prices = [];
+
+  if (product.price !== null && product.price !== undefined) {
+    prices.push(`${money(product.price)} CUP`);
+  }
+
+  if (product.price_usd !== null && product.price_usd !== undefined) {
+    prices.push(`${money(product.price_usd)} USD`);
+  }
+
+  return prices.length ? prices.join(" · ") : "Sin precio";
 }
 
 function publicImage(path) {
@@ -77,8 +91,10 @@ async function checkAdmin() {
   if (permissionError || data !== true) {
     await db.auth.signOut();
     showLogin();
-    message("login-message",
-      "Esta cuenta no tiene permisos de administrador.");
+    message(
+      "login-message",
+      "Esta cuenta no tiene permisos de administrador."
+    );
     return;
   }
 
@@ -100,8 +116,10 @@ $("login-form").addEventListener("submit", async (event) => {
   });
 
   if (error) {
-    message("login-message",
-      "No se pudo iniciar sesión. Revisa tus datos y permisos.");
+    message(
+      "login-message",
+      "No se pudo iniciar sesión. Revisa tus datos y permisos."
+    );
     return;
   }
 
@@ -262,8 +280,10 @@ $("category-form").addEventListener("submit", async (event) => {
     : await db.from("categories").insert(record);
 
   if (result.error) {
-    message("category-message",
-      "Error al guardar la categoría: " + result.error.message);
+    message(
+      "category-message",
+      "Error al guardar la categoría: " + result.error.message
+    );
     return;
   }
 
@@ -325,12 +345,16 @@ function renderProducts() {
             : `<div class="product-thumb"></div>`}
           <div class="item-info">
             <strong>${escapeHTML(product.name)}</strong>
-            <small>${money(product.price)} ·
+            <small>${escapeHTML(formatPrices(product))}</small>
+            <small>
               ${escapeHTML(product.categories?.name || "Sin categoría")}
             </small>
             <br>
             <span class="status ${product.is_active ? "" : "off"}">
               ${product.is_active ? "Visible" : "Oculto"}
+            </span>
+            <span class="status ${product.is_available ? "" : "off"}">
+              ${product.is_available ? "Disponible" : "Agotado"}
             </span>
           </div>
         </div>
@@ -347,7 +371,7 @@ function renderProducts() {
 $("new-product-button").addEventListener("click", () => {
   $("product-form").reset();
   $("product-id").value = "";
-  $("product-available").checked = true;
+  $("product-soldout").checked = false;
   $("product-active").checked = true;
   $("product-form-title").textContent = "Nuevo producto";
   $("product-form").classList.remove("hidden");
@@ -363,13 +387,34 @@ $("product-form").addEventListener("submit", async (event) => {
 
   const id = $("product-id").value;
   const name = $("product-name").value.trim();
-  const price = Number($("product-price").value);
-  const stock = Number($("product-stock").value);
-  const compareValue = $("product-compare-price").value;
 
-  if (!name || !Number.isFinite(price) || price < 0 ||
-      !Number.isInteger(stock) || stock < 0) {
-    message("product-message", "Revisa el nombre, precio y existencias.");
+  const cupValue = $("product-price").value.trim();
+  const usdValue = $("product-price-usd").value.trim();
+
+  const price = cupValue === "" ? null : Number(cupValue);
+  const priceUSD = usdValue === "" ? null : Number(usdValue);
+
+  if (!name) {
+    message("product-message", "Escribe el nombre del producto.");
+    return;
+  }
+
+  if (price === null && priceUSD === null) {
+    message(
+      "product-message",
+      "Debes introducir al menos un precio: CUP o USD."
+    );
+    return;
+  }
+
+  if (
+    (price !== null && (!Number.isFinite(price) || price < 0)) ||
+    (priceUSD !== null && (!Number.isFinite(priceUSD) || priceUSD < 0))
+  ) {
+    message(
+      "product-message",
+      "Los precios deben ser números válidos y no negativos."
+    );
     return;
   }
 
@@ -388,8 +433,10 @@ $("product-form").addEventListener("submit", async (event) => {
     ];
 
     if (!allowedTypes.includes(file.type) || file.size > 5 * 1024 * 1024) {
-      message("product-message",
-        "La imagen debe ser JPG, PNG, WEBP o AVIF y pesar máximo 5 MB.");
+      message(
+        "product-message",
+        "La imagen debe ser JPG, PNG, WEBP o AVIF y pesar máximo 5 MB."
+      );
       return;
     }
 
@@ -405,8 +452,10 @@ $("product-form").addEventListener("submit", async (event) => {
       });
 
     if (uploadError) {
-      message("product-message",
-        "No se pudo subir la imagen: " + uploadError.message);
+      message(
+        "product-message",
+        "No se pudo subir la imagen: " + uploadError.message
+      );
       return;
     }
 
@@ -419,10 +468,9 @@ $("product-form").addEventListener("submit", async (event) => {
     slug: slugify(name),
     description: $("product-description").value.trim(),
     price,
-    compare_at_price: compareValue === "" ? null : Number(compareValue),
+    price_usd: priceUSD,
     image_path: imagePath,
-    stock,
-    is_available: $("product-available").checked,
+    is_available: !$("product-soldout").checked,
     is_active: $("product-active").checked
   };
 
@@ -431,13 +479,19 @@ $("product-form").addEventListener("submit", async (event) => {
     : await db.from("products").insert(record);
 
   if (result.error) {
-    message("product-message",
-      "Error al guardar: " + result.error.message);
+    message(
+      "product-message",
+      "Error al guardar: " + result.error.message
+    );
     return;
   }
 
   $("product-form").classList.add("hidden");
+  $("product-form").reset();
+  $("product-id").value = "";
+
   await loadProducts();
+  message("product-message", "Producto guardado correctamente.");
 });
 
 $("products-list").addEventListener("click", async (event) => {
@@ -452,13 +506,17 @@ $("products-list").addEventListener("click", async (event) => {
     $("product-name").value = product.name;
     $("product-category").value = product.category_id || "";
     $("product-description").value = product.description || "";
-    $("product-price").value = product.price;
-    $("product-compare-price").value =
-      product.compare_at_price ?? "";
-    $("product-stock").value = product.stock;
-    $("product-available").checked = product.is_available;
+
+    $("product-price").value =
+      product.price ?? "";
+
+    $("product-price-usd").value =
+      product.price_usd ?? "";
+
+    $("product-soldout").checked = !product.is_available;
     $("product-active").checked = product.is_active;
     $("product-image").value = "";
+
     $("product-form-title").textContent = "Editar producto";
     $("product-form").classList.remove("hidden");
     message("product-message", "");
@@ -546,8 +604,10 @@ $("offer-form").addEventListener("submit", async (event) => {
 
   if (!Number.isFinite(discount) || discount < 0 ||
       discount > 100 || end <= start) {
-    message("offer-message",
-      "Revisa el descuento y las fechas de la oferta.");
+    message(
+      "offer-message",
+      "Revisa el descuento y las fechas de la oferta."
+    );
     return;
   }
 
@@ -569,8 +629,10 @@ $("offer-form").addEventListener("submit", async (event) => {
     : await db.from("offers").insert(record);
 
   if (result.error) {
-    message("offer-message",
-      "Error al guardar la oferta: " + result.error.message);
+    message(
+      "offer-message",
+      "Error al guardar la oferta: " + result.error.message
+    );
     return;
   }
 
