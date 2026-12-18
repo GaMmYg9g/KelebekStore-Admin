@@ -10,7 +10,38 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icons/favicon.png" type="image/png">
   <link rel="stylesheet" href="css/admin.css">
+
+  <style>
+    .image-preview-box {
+      margin-top: 12px;
+      padding: 12px;
+      border: 1px dashed #aaa;
+      border-radius: 12px;
+      max-width: 220px;
+      background: rgba(128, 128, 128, 0.06);
+    }
+
+    .image-preview-box p {
+      margin: 0 0 10px;
+      font-weight: 600;
+    }
+
+    .image-preview-box img {
+      display: block;
+      width: 180px;
+      height: 180px;
+      max-width: 100%;
+      object-fit: contain;
+      border-radius: 10px;
+      background: #fff;
+    }
+
+    .image-preview-box[hidden] {
+      display: none;
+    }
+  </style>
 </head>
+
 <body>
   <header class="topbar">
     <div class="brand">
@@ -90,6 +121,13 @@
           <input id="product-image" type="file"
             accept="image/jpeg,image/png,image/webp,image/avif">
 
+          <div id="image-preview-container"
+            class="image-preview-box" hidden>
+            <p>Vista previa de la fotografía:</p>
+            <img id="image-preview"
+              alt="Vista previa del producto">
+          </div>
+
           <label class="check-label">
             <input id="product-soldout" type="checkbox">
             Marcar como agotado
@@ -105,6 +143,7 @@
             <button type="button" id="cancel-product"
               class="secondary">Cancelar</button>
           </div>
+
           <p id="product-message" role="status"></p>
         </form>
 
@@ -118,23 +157,30 @@
           <h3>Categorías</h3>
           <button id="new-category-button">Nueva categoría</button>
         </div>
+
         <form id="category-form" class="panel hidden">
           <input type="hidden" id="category-id">
+
           <label for="category-name">Nombre</label>
           <input id="category-name" required maxlength="80">
+
           <label for="category-description">Descripción</label>
           <textarea id="category-description" rows="2"></textarea>
+
           <label class="check-label">
             <input id="category-active" type="checkbox" checked>
             Categoría activa
           </label>
+
           <div class="form-actions">
             <button type="submit">Guardar categoría</button>
             <button type="button" id="cancel-category"
               class="secondary">Cancelar</button>
           </div>
+
           <p id="category-message" role="status"></p>
         </form>
+
         <div id="categories-list" class="panel">
           <p>Cargando categorías...</p>
         </div>
@@ -145,30 +191,40 @@
           <h3>Ofertas</h3>
           <button id="new-offer-button">Nueva oferta</button>
         </div>
+
         <form id="offer-form" class="panel hidden">
           <input type="hidden" id="offer-id">
+
           <label for="offer-product">Producto</label>
           <select id="offer-product" required></select>
+
           <label for="offer-title">Título de la oferta</label>
           <input id="offer-title" required maxlength="120">
+
           <label for="offer-discount">Descuento (%)</label>
           <input id="offer-discount" type="number"
             min="0" max="100" step="1" required>
+
           <label for="offer-start">Fecha de inicio</label>
           <input id="offer-start" type="datetime-local" required>
+
           <label for="offer-end">Fecha de finalización</label>
           <input id="offer-end" type="datetime-local" required>
+
           <label class="check-label">
             <input id="offer-active" type="checkbox" checked>
             Oferta activa
           </label>
+
           <div class="form-actions">
             <button type="submit">Guardar oferta</button>
             <button type="button" id="cancel-offer"
               class="secondary">Cancelar</button>
           </div>
+
           <p id="offer-message" role="status"></p>
         </form>
+
         <div id="offers-list" class="panel">
           <p>Cargando ofertas...</p>
         </div>
