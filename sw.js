@@ -1,7 +1,7 @@
 
 "use strict";
 
-const CACHE_NAME = "kelebek-admin-cache";
+const CACHE_NAME = "kelebek-admin-cache"; 
 
 const APP_FILES = [
   "./",
