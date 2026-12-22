@@ -99,6 +99,51 @@ function slugify(value) {
     .replace(/^-|-$/g, "");
 }
 
+// Genera un slug que no esté utilizado por otro producto.
+// Permite nombres iguales sin modificar el nombre visible.
+async function findUniqueProductSlug(name, excludeId = "") {
+  const base = slugify(name) || "producto";
+  let candidate = base;
+  let suffix = 2;
+
+  while (true) {
+    let query = db
+      .from("products")
+      .select("id")
+      .eq("slug", candidate)
+      .limit(1);
+
+    if (excludeId) {
+      query = query.neq("id", excludeId);
+    }
+
+    const { data, error } = await query;
+
+    if (error) {
+      throw new Error("No se pudo comprobar el identificador del producto: " + error.message);
+    }
+
+    if (!data || data.length === 0) {
+      return candidate;
+    }
+
+    candidate = `${base}-${suffix}`;
+    suffix += 1;
+  }
+}
+
+function isProductSlugConflict(error) {
+  if (!error) return false;
+
+  const errorText = [
+    error.message || "",
+    error.details || "",
+    error.hint || ""
+  ].join(" ");
+
+  return error.code === "23505" && errorText.includes("products_slug_key");
+}
+
 function escapeHTML(value = "") {
   return String(value).replace(/[&<>"']/g, (char) => ({
     "&": "&amp;",
@@ -135,166 +180,95 @@ function publicImage(path) {
     .getPublicUrl(path).data.publicUrl;
 }
 
-function showLogin() {
-  $("login-section").classList.remove("hidden");
-  $("admin-section").classList.add("hidden");
-}
+// ---------- SUPABASE ----------
 
-function showAdmin(user) {
-  $("login-section").classList.add("hidden");
-  $("admin-section").classList.remove("hidden");
-  $("admin-email").textContent = user.email || "";
-}
+const db = window.supabase.createClient(
+  window.KELEBEK_CONFIG.supabaseUrl,
+  window.KELEBEK_CONFIG.supabaseKey
+);
 
 // ---------- AUTENTICACIÓN ----------
 
 async function checkAdmin() {
-  const { data: { session }, error } =
-    await db.auth.getSession();
+  const {
+    data: { session }
+  } = await db.auth.getSession();
 
-  if (error || !session) {
-    showLogin();
+  if (!session) {
+    window.location.href = "./index.html";
     return;
   }
 
-  const { data, error: permissionError } =
-    await db.rpc("is_admin");
+  const { data: isAdmin, error } = await db.rpc("is_admin");
 
-  if (permissionError || data !== true) {
+  if (error || !isAdmin) {
     await db.auth.signOut();
-    showLogin();
-
-    message(
-      "login-message",
-      "Esta cuenta no tiene permisos de administrador."
-    );
-
+    window.location.href = "./index.html";
     return;
   }
 
-  showAdmin(session.user);
-  await loadAll();
-}
-
-$("login-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-
-  const email = $("email").value.trim();
-  const password = $("password").value;
-
-  message("login-message", "Comprobando acceso...");
-
-  const { error } = await db.auth.signInWithPassword({
-    email,
-    password
-  });
-
-  if (error) {
-    message(
-      "login-message",
-      "No se pudo iniciar sesión. Revisa tus datos y permisos."
-    );
-
-    return;
+  const userEmail = $("admin-email");
+  if (userEmail) {
+    userEmail.textContent = session.user.email || "";
   }
 
-  await checkAdmin();
-});
-
-$("logout-button").addEventListener("click", async () => {
-  await db.auth.signOut();
-  showLogin();
-  message("login-message", "Sesión cerrada.");
-});
-
-db.auth.onAuthStateChange((event) => {
-  if (event === "SIGNED_OUT") showLogin();
-});
-
-// ---------- PESTAÑAS ----------
-
-document.querySelectorAll(".tab").forEach((button) => {
-  button.addEventListener("click", () => {
-    document.querySelectorAll(".tab").forEach((tab) => {
-      tab.classList.remove("active");
-    });
-
-    document.querySelectorAll(".tab-content").forEach((section) => {
-      section.classList.add("hidden");
-    });
-
-    button.classList.add("active");
-    $(button.dataset.tab + "-tab").classList.remove("hidden");
-  });
-});
-
-// ---------- CARGA GENERAL ----------
-
-async function loadAll() {
   await loadCategories();
   await loadProducts();
   await loadOffers();
 }
 
+$("logout-button").addEventListener("click", async () => {
+  await db.auth.signOut();
+  window.location.href = "./index.html";
+});
+
+// ---------- NAVEGACIÓN ----------
+
+document.querySelectorAll("[data-section]").forEach((button) => {
+  button.addEventListener("click", () => {
+    const section = button.dataset.section;
+
+    document.querySelectorAll("[data-section]").forEach((item) => {
+      item.classList.toggle("active", item === button);
+    });
+
+    document.querySelectorAll(".admin-section").forEach((item) => {
+      item.classList.toggle(
+        "active",
+        item.id === `${section}-section`
+      );
+    });
+  });
+});
+
+// ---------- CATEGORÍAS ----------
+
 async function loadCategories() {
   const { data, error } = await db
     .from("categories")
     .select("*")
-    .order("sort_order", { ascending: true })
     .order("name");
 
   if (error) {
-    $("categories-list").textContent =
-      "No se pudieron cargar las categorías.";
+    message("category-message", "Error al cargar categorías: " + error.message);
     return;
   }
 
   categories = data || [];
+
+  const select = $("product-category");
+  if (select) {
+    select.innerHTML = `
+      <option value="">Sin categoría</option>
+      ${categories.map((category) => `
+        <option value="${category.id}">
+          ${escapeHTML(category.name)}
+        </option>
+      `).join("")}
+    `;
+  }
+
   renderCategories();
-  fillCategorySelect();
-}
-
-async function loadProducts() {
-  const { data, error } = await db
-    .from("products")
-    .select("*, categories(name)")
-    .order("created_at", { ascending: false });
-
-  if (error) {
-    $("products-list").textContent =
-      "No se pudieron cargar los productos.";
-    return;
-  }
-
-  products = data || [];
-  renderProducts();
-  fillOfferProductSelect();
-}
-
-async function loadOffers() {
-  const { data, error } = await db
-    .from("offers")
-    .select("*, products(name)")
-    .order("created_at", { ascending: false });
-
-  if (error) {
-    $("offers-list").textContent =
-      "No se pudieron cargar las ofertas.";
-    return;
-  }
-
-  offers = data || [];
-  renderOffers();
-}
-
-// ---------- CATEGORÍAS ----------
-
-function fillCategorySelect() {
-  $("product-category").innerHTML =
-    '<option value="">Sin categoría</option>' +
-    categories.map((category) =>
-      `<option value="${category.id}">${escapeHTML(category.name)}</option>`
-    ).join("");
 }
 
 function renderCategories() {
@@ -547,7 +521,6 @@ $("product-form").addEventListener("submit", async (event) => {
   const record = {
     category_id: $("product-category").value || null,
     name,
-    slug: slugify(name),
     description: $("product-description").value.trim(),
     price,
     price_usd: priceUSD,
@@ -556,14 +529,38 @@ $("product-form").addEventListener("submit", async (event) => {
     is_active: $("product-active").checked
   };
 
-  const result = id
-    ? await db.from("products").update(record).eq("id", id)
-    : await db.from("products").insert(record);
+  let result = null;
+  let saved = false;
 
-  if (result.error) {
+  // Reintenta si dos administradores guardan productos con el mismo nombre
+  // prácticamente al mismo tiempo y ambos intentan usar el mismo slug.
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    try {
+      record.slug = await findUniqueProductSlug(name, id);
+    } catch (slugError) {
+      message("product-message", slugError.message);
+      return;
+    }
+
+    result = id
+      ? await db.from("products").update(record).eq("id", id)
+      : await db.from("products").insert(record);
+
+    if (!result.error) {
+      saved = true;
+      break;
+    }
+
+    if (!isProductSlugConflict(result.error)) {
+      break;
+    }
+  }
+
+  if (!saved) {
     message(
       "product-message",
-      "Error al guardar: " + result.error.message
+      "Error al guardar: " +
+        (result?.error?.message || "No se pudo generar un identificador único para el producto.")
     );
 
     return;
@@ -589,29 +586,24 @@ $("products-list").addEventListener("click", async (event) => {
 
     $("product-id").value = product.id;
     $("product-name").value = product.name;
-    $("product-category").value = product.category_id || "";
     $("product-description").value = product.description || "";
-
     $("product-price").value = product.price ?? "";
     $("product-price-usd").value = product.price_usd ?? "";
-
+    $("product-category").value = product.category_id || "";
     $("product-soldout").checked = !product.is_available;
     $("product-active").checked = product.is_active;
-    $("product-image").value = "";
+
+    clearImagePreview();
 
     if (product.image_path) {
-      clearImagePreview();
       showImagePreview(publicImage(product.image_path));
-    } else {
-      clearImagePreview();
     }
 
     $("product-form-title").textContent = "Editar producto";
     $("product-form").classList.remove("hidden");
-    message("product-message", "");
   }
 
-  if (deleteId && confirm("¿Eliminar este producto definitivamente?")) {
+  if (deleteId && confirm("¿Eliminar este producto?")) {
     const product = products.find((item) => item.id === deleteId);
 
     const { error } = await db
@@ -625,21 +617,47 @@ $("products-list").addEventListener("click", async (event) => {
     }
 
     if (product?.image_path) {
-      await db.storage.from(BUCKET).remove([product.image_path]);
+      await db.storage
+        .from(BUCKET)
+        .remove([product.image_path]);
     }
 
     await loadProducts();
   }
 });
 
+// ---------- CARGAR PRODUCTOS ----------
+
+async function loadProducts() {
+  const { data, error } = await db
+    .from("products")
+    .select("*, categories(name)")
+    .order("created_at", { ascending: false });
+
+  if (error) {
+    message("product-message", "Error al cargar productos: " + error.message);
+    return;
+  }
+
+  products = data || [];
+  renderProducts();
+}
+
 // ---------- OFERTAS ----------
 
-function fillOfferProductSelect() {
-  $("offer-product").innerHTML = products.map((product) => `
-    <option value="${product.id}">
-      ${escapeHTML(product.name)}
-    </option>
-  `).join("");
+async function loadOffers() {
+  const { data, error } = await db
+    .from("offers")
+    .select("*, products(name)")
+    .order("created_at", { ascending: false });
+
+  if (error) {
+    message("offer-message", "Error al cargar ofertas: " + error.message);
+    return;
+  }
+
+  offers = data || [];
+  renderOffers();
 }
 
 function renderOffers() {
@@ -654,14 +672,11 @@ function renderOffers() {
     <div class="item-row">
       <div class="item-info">
         <strong>${escapeHTML(offer.title)}</strong>
+        <small>${escapeHTML(offer.products?.name || "Producto")}</small>
+        <small>${Number(offer.discount_percent)}% de descuento</small>
         <small>
-          ${escapeHTML(offer.products?.name || "Producto")}
-          · ${offer.discount_percent}% de descuento
-        </small>
-        <br>
-        <span class="status ${offer.is_active ? "" : "off"}">
           ${offer.is_active ? "Activa" : "Inactiva"}
-        </span>
+        </small>
       </div>
       <div class="item-actions">
         <button data-edit-offer="${offer.id}">Editar</button>
@@ -672,10 +687,24 @@ function renderOffers() {
   `).join("");
 }
 
+function fillOfferProducts() {
+  const select = $("offer-product");
+  if (!select) return;
+
+  select.innerHTML = products.map((product) => `
+    <option value="${product.id}">
+      ${escapeHTML(product.name)}
+    </option>
+  `).join("");
+}
+
 $("new-offer-button").addEventListener("click", () => {
   $("offer-form").reset();
   $("offer-id").value = "";
   $("offer-active").checked = true;
+
+  fillOfferProducts();
+
   $("offer-form").classList.remove("hidden");
   message("offer-message", "");
 });
@@ -687,52 +716,42 @@ $("cancel-offer").addEventListener("click", () => {
 $("offer-form").addEventListener("submit", async (event) => {
   event.preventDefault();
 
-  const start = new Date($("offer-start").value);
-  const end = new Date($("offer-end").value);
-  const discount = Number($("offer-discount").value);
-
-  if (
-    !Number.isFinite(discount) ||
-    discount < 0 ||
-    discount > 100 ||
-    end <= start
-  ) {
-    message(
-      "offer-message",
-      "Revisa el descuento y las fechas de la oferta."
-    );
-
-    return;
-  }
+  const id = $("offer-id").value;
 
   const record = {
     product_id: $("offer-product").value,
     title: $("offer-title").value.trim(),
-    discount_percent: discount,
-    start_at: start.toISOString(),
-    end_at: end.toISOString(),
+    discount_percent: Number($("offer-discount").value),
+    start_at: new Date($("offer-start").value).toISOString(),
+    end_at: new Date($("offer-end").value).toISOString(),
     is_active: $("offer-active").checked
   };
 
-  message("offer-message", "Guardando oferta...");
+  if (
+    !record.product_id ||
+    !record.title ||
+    !Number.isFinite(record.discount_percent) ||
+    record.discount_percent <= 0 ||
+    record.discount_percent >= 100
+  ) {
+    message("offer-message", "Revisa los datos de la oferta.");
+    return;
+  }
 
-  const id = $("offer-id").value;
+  message("offer-message", "Guardando oferta...");
 
   const result = id
     ? await db.from("offers").update(record).eq("id", id)
     : await db.from("offers").insert(record);
 
   if (result.error) {
-    message(
-      "offer-message",
-      "Error al guardar la oferta: " + result.error.message
-    );
-
+    message("offer-message", "Error al guardar: " + result.error.message);
     return;
   }
 
   $("offer-form").classList.add("hidden");
   await loadOffers();
+  message("offer-message", "Oferta guardada correctamente.");
 });
 
 $("offers-list").addEventListener("click", async (event) => {
