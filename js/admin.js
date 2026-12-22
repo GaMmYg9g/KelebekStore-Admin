@@ -1,8 +1,8 @@
-
 "use strict";
 
 // =====================================
 // KELEBEKSTORE - PANEL ADMINISTRATIVO
+// BUSCADOR GENERAL
 // =====================================
 
 const $ = (id) => document.getElementById(id);
@@ -12,6 +12,70 @@ let categories = [];
 let offers = [];
 
 const BUCKET = "product-images";
+
+// La conexión db ya está creada en js/config.js.
+// No volver a declararla aquí.
+
+// ---------- UTILIDADES ----------
+
+function message(id, text) {
+  const element = $(id);
+  if (element) element.textContent = text;
+}
+
+function slugify(value) {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+}
+
+function escapeHTML(value = "") {
+  return String(value).replace(/[&<>"']/g, (char) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#039;"
+  })[char]);
+}
+
+function normalizeSearch(value = "") {
+  return String(value)
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
+function money(value) {
+  return Number(value).toFixed(2);
+}
+
+function formatPrices(product) {
+  const prices = [];
+
+  if (product.price !== null && product.price !== undefined) {
+    prices.push(`${money(product.price)} CUP`);
+  }
+
+  if (product.price_usd !== null && product.price_usd !== undefined) {
+    prices.push(`${money(product.price_usd)} USD`);
+  }
+
+  return prices.length ? prices.join(" · ") : "Sin precio";
+}
+
+function publicImage(path) {
+  if (!path) return "";
+
+  return db.storage
+    .from(BUCKET)
+    .getPublicUrl(path).data.publicUrl;
+}
 
 // ---------- VISTA PREVIA DE IMAGEN ----------
 
@@ -82,25 +146,8 @@ if ($("product-image")) {
   });
 }
 
-// ---------- UTILIDADES ----------
+// ---------- IDENTIFICADOR ÚNICO DE PRODUCTOS ----------
 
-function message(id, text) {
-  const element = $(id);
-  if (element) element.textContent = text;
-}
-
-function slugify(value) {
-  return value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
-}
-
-// Genera un slug que no esté utilizado por otro producto.
-// Permite nombres iguales sin modificar el nombre visible.
 async function findUniqueProductSlug(name, excludeId = "") {
   const base = slugify(name) || "producto";
   let candidate = base;
@@ -120,7 +167,10 @@ async function findUniqueProductSlug(name, excludeId = "") {
     const { data, error } = await query;
 
     if (error) {
-      throw new Error("No se pudo comprobar el identificador del producto: " + error.message);
+      throw new Error(
+        "No se pudo comprobar el identificador del producto: " +
+        error.message
+      );
     }
 
     if (!data || data.length === 0) {
@@ -141,61 +191,54 @@ function isProductSlugConflict(error) {
     error.hint || ""
   ].join(" ");
 
-  return error.code === "23505" && errorText.includes("products_slug_key");
+  return error.code === "23505" &&
+    errorText.includes("products_slug_key");
 }
 
-function escapeHTML(value = "") {
-  return String(value).replace(/[&<>"']/g, (char) => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#039;"
-  })[char]);
+// ---------- NAVEGACIÓN ----------
+
+function activateTab(tabName) {
+  const validTabs = ["products", "categories", "offers"];
+
+  if (!validTabs.includes(tabName)) return;
+
+  document.querySelectorAll("[data-tab]").forEach((button) => {
+    button.classList.toggle(
+      "active",
+      button.dataset.tab === tabName
+    );
+  });
+
+  validTabs.forEach((name) => {
+    const section = $(`${name}-tab`);
+
+    if (section) {
+      section.classList.toggle("hidden", name !== tabName);
+    }
+  });
 }
 
-function money(value) {
-  return Number(value).toFixed(2);
-}
-
-function formatPrices(product) {
-  const prices = [];
-
-  if (product.price !== null && product.price !== undefined) {
-    prices.push(`${money(product.price)} CUP`);
-  }
-
-  if (product.price_usd !== null && product.price_usd !== undefined) {
-    prices.push(`${money(product.price_usd)} USD`);
-  }
-
-  return prices.length ? prices.join(" · ") : "Sin precio";
-}
-
-function publicImage(path) {
-  if (!path) return "";
-
-  return db.storage
-    .from(BUCKET)
-    .getPublicUrl(path).data.publicUrl;
-}
-
-// ---------- SUPABASE ----------
-
-const db = window.supabase.createClient(
-  window.KELEBEK_CONFIG.supabaseUrl,
-  window.KELEBEK_CONFIG.supabaseKey
-);
+document.querySelectorAll("[data-tab]").forEach((button) => {
+  button.addEventListener("click", () => {
+    activateTab(button.dataset.tab);
+  });
+});
 
 // ---------- AUTENTICACIÓN ----------
 
-async function checkAdmin() {
+async function verifyAdminSession() {
   const {
-    data: { session }
+    data: { session },
+    error: sessionError
   } = await db.auth.getSession();
 
+  if (sessionError) {
+    message("login-message", "No se pudo comprobar la sesión.");
+    return;
+  }
+
   if (!session) {
-    window.location.href = "./index.html";
+    showLogin();
     return;
   }
 
@@ -203,11 +246,30 @@ async function checkAdmin() {
 
   if (error || !isAdmin) {
     await db.auth.signOut();
-    window.location.href = "./index.html";
+    showLogin();
+
+    message(
+      "login-message",
+      "Esta cuenta no tiene permisos de administrador."
+    );
+
     return;
   }
 
+  showAdmin(session);
+}
+
+function showLogin() {
+  $("login-section")?.classList.remove("hidden");
+  $("admin-section")?.classList.add("hidden");
+}
+
+async function showAdmin(session) {
+  $("login-section")?.classList.add("hidden");
+  $("admin-section")?.classList.remove("hidden");
+
   const userEmail = $("admin-email");
+
   if (userEmail) {
     userEmail.textContent = session.user.email || "";
   }
@@ -215,31 +277,60 @@ async function checkAdmin() {
   await loadCategories();
   await loadProducts();
   await loadOffers();
+
+  activateTab("products");
 }
 
-$("logout-button").addEventListener("click", async () => {
-  await db.auth.signOut();
-  window.location.href = "./index.html";
-});
+if ($("login-form")) {
+  $("login-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
 
-// ---------- NAVEGACIÓN ----------
+    const email = $("email").value.trim();
+    const password = $("password").value;
 
-document.querySelectorAll("[data-section]").forEach((button) => {
-  button.addEventListener("click", () => {
-    const section = button.dataset.section;
+    message("login-message", "Comprobando acceso...");
 
-    document.querySelectorAll("[data-section]").forEach((item) => {
-      item.classList.toggle("active", item === button);
+    const { data, error } = await db.auth.signInWithPassword({
+      email,
+      password
     });
 
-    document.querySelectorAll(".admin-section").forEach((item) => {
-      item.classList.toggle(
-        "active",
-        item.id === `${section}-section`
+    if (error) {
+      message(
+        "login-message",
+        "No se pudo iniciar sesión: " + error.message
       );
-    });
+
+      return;
+    }
+
+    const { data: isAdmin, error: adminError } =
+      await db.rpc("is_admin");
+
+    if (adminError || !isAdmin) {
+      await db.auth.signOut();
+
+      message(
+        "login-message",
+        "Esta cuenta no tiene permisos de administrador."
+      );
+
+      return;
+    }
+
+    message("login-message", "");
+    await showAdmin(data.session);
   });
-});
+}
+
+if ($("logout-button")) {
+  $("logout-button").addEventListener("click", async () => {
+    await db.auth.signOut();
+    showLogin();
+    $("login-form")?.reset();
+    message("login-message", "Sesión cerrada.");
+  });
+}
 
 // ---------- CATEGORÍAS ----------
 
@@ -250,13 +341,17 @@ async function loadCategories() {
     .order("name");
 
   if (error) {
-    message("category-message", "Error al cargar categorías: " + error.message);
+    message(
+      "category-message",
+      "Error al cargar categorías: " + error.message
+    );
     return;
   }
 
   categories = data || [];
 
   const select = $("product-category");
+
   if (select) {
     select.innerHTML = `
       <option value="">Sin categoría</option>
@@ -269,10 +364,13 @@ async function loadCategories() {
   }
 
   renderCategories();
+  renderGlobalSearch();
 }
 
 function renderCategories() {
   const container = $("categories-list");
+
+  if (!container) return;
 
   if (!categories.length) {
     container.textContent = "Todavía no hay categorías.";
@@ -284,17 +382,26 @@ function renderCategories() {
       <div class="item-info">
         <strong>${escapeHTML(category.name)}</strong>
         <small>${category.is_active ? "Activa" : "Inactiva"}</small>
+        ${category.description
+          ? `<small>${escapeHTML(category.description)}</small>`
+          : ""}
       </div>
+
       <div class="item-actions">
-        <button data-edit-category="${category.id}">Editar</button>
+        <button data-edit-category="${category.id}">
+          Editar
+        </button>
+
         <button class="danger"
-          data-delete-category="${category.id}">Eliminar</button>
+          data-delete-category="${category.id}">
+          Eliminar
+        </button>
       </div>
     </div>
   `).join("");
 }
 
-$("new-category-button").addEventListener("click", () => {
+$("new-category-button")?.addEventListener("click", () => {
   $("category-form").reset();
   $("category-id").value = "";
   $("category-active").checked = true;
@@ -302,11 +409,11 @@ $("new-category-button").addEventListener("click", () => {
   message("category-message", "");
 });
 
-$("cancel-category").addEventListener("click", () => {
+$("cancel-category")?.addEventListener("click", () => {
   $("category-form").classList.add("hidden");
 });
 
-$("category-form").addEventListener("submit", async (event) => {
+$("category-form")?.addEventListener("submit", async (event) => {
   event.preventDefault();
 
   const name = $("category-name").value.trim();
@@ -333,18 +440,23 @@ $("category-form").addEventListener("submit", async (event) => {
       "category-message",
       "Error al guardar la categoría: " + result.error.message
     );
-
     return;
   }
 
   $("category-form").classList.add("hidden");
+
   await loadCategories();
+  await loadProducts();
+
   message("category-message", "Categoría guardada.");
 });
 
-$("categories-list").addEventListener("click", async (event) => {
-  const editId = event.target.dataset.editCategory;
-  const deleteId = event.target.dataset.deleteCategory;
+$("categories-list")?.addEventListener("click", async (event) => {
+  const button = event.target.closest("button");
+  if (!button) return;
+
+  const editId = button.dataset.editCategory;
+  const deleteId = button.dataset.deleteCategory;
 
   if (editId) {
     const category = categories.find((item) => item.id === editId);
@@ -354,7 +466,9 @@ $("categories-list").addEventListener("click", async (event) => {
     $("category-name").value = category.name;
     $("category-description").value = category.description || "";
     $("category-active").checked = category.is_active;
+
     $("category-form").classList.remove("hidden");
+    message("category-message", "");
   }
 
   if (deleteId && confirm("¿Eliminar esta categoría?")) {
@@ -378,6 +492,8 @@ $("categories-list").addEventListener("click", async (event) => {
 function renderProducts() {
   const container = $("products-list");
 
+  if (!container) return;
+
   if (!products.length) {
     container.textContent = "Todavía no hay productos.";
     return;
@@ -393,32 +509,75 @@ function renderProducts() {
             ? `<img class="product-thumb"
                 src="${escapeHTML(image)}" alt="">`
             : `<div class="product-thumb"></div>`}
+
           <div class="item-info">
             <strong>${escapeHTML(product.name)}</strong>
+
             <small>${escapeHTML(formatPrices(product))}</small>
+
             <small>
               ${escapeHTML(product.categories?.name || "Sin categoría")}
             </small>
+
             <br>
+
             <span class="status ${product.is_active ? "" : "off"}">
               ${product.is_active ? "Visible" : "Oculto"}
             </span>
+
             <span class="status ${product.is_available ? "" : "off"}">
               ${product.is_available ? "Disponible" : "Agotado"}
             </span>
           </div>
         </div>
+
         <div class="item-actions">
-          <button data-edit-product="${product.id}">Editar</button>
+          <button data-edit-product="${product.id}">
+            Editar
+          </button>
+
           <button class="danger"
-            data-delete-product="${product.id}">Eliminar</button>
+            data-delete-product="${product.id}">
+            Eliminar
+          </button>
         </div>
       </div>
     `;
   }).join("");
 }
 
-$("new-product-button").addEventListener("click", () => {
+function openProductEditor(id) {
+  const product = products.find((item) => item.id === id);
+  if (!product) return;
+
+  $("product-id").value = product.id;
+  $("product-name").value = product.name;
+  $("product-description").value = product.description || "";
+  $("product-price").value = product.price ?? "";
+  $("product-price-usd").value = product.price_usd ?? "";
+  $("product-category").value = product.category_id || "";
+  $("product-soldout").checked = !product.is_available;
+  $("product-active").checked = product.is_active;
+
+  clearImagePreview();
+
+  if (product.image_path) {
+    showImagePreview(publicImage(product.image_path));
+  }
+
+  $("product-form-title").textContent = "Editar producto";
+  $("product-form").classList.remove("hidden");
+
+  message("product-message", "");
+
+  activateTab("products");
+  $("product-form").scrollIntoView({
+    behavior: "smooth",
+    block: "start"
+  });
+}
+
+$("new-product-button")?.addEventListener("click", () => {
   $("product-form").reset();
   $("product-id").value = "";
   $("product-soldout").checked = false;
@@ -431,12 +590,12 @@ $("new-product-button").addEventListener("click", () => {
   message("product-message", "");
 });
 
-$("cancel-product").addEventListener("click", () => {
+$("cancel-product")?.addEventListener("click", () => {
   $("product-form").classList.add("hidden");
   clearImagePreview();
 });
 
-$("product-form").addEventListener("submit", async (event) => {
+$("product-form")?.addEventListener("submit", async (event) => {
   event.preventDefault();
 
   const id = $("product-id").value;
@@ -486,12 +645,14 @@ $("product-form").addEventListener("submit", async (event) => {
       "image/avif"
     ];
 
-    if (!allowedTypes.includes(file.type) || file.size > 5 * 1024 * 1024) {
+    if (
+      !allowedTypes.includes(file.type) ||
+      file.size > 5 * 1024 * 1024
+    ) {
       message(
         "product-message",
         "La imagen debe ser JPG, PNG, WEBP o AVIF y pesar máximo 5 MB."
       );
-
       return;
     }
 
@@ -511,7 +672,6 @@ $("product-form").addEventListener("submit", async (event) => {
         "product-message",
         "No se pudo subir la imagen: " + uploadError.message
       );
-
       return;
     }
 
@@ -532,8 +692,6 @@ $("product-form").addEventListener("submit", async (event) => {
   let result = null;
   let saved = false;
 
-  // Reintenta si dos administradores guardan productos con el mismo nombre
-  // prácticamente al mismo tiempo y ambos intentan usar el mismo slug.
   for (let attempt = 0; attempt < 50; attempt += 1) {
     try {
       record.slug = await findUniqueProductSlug(name, id);
@@ -560,9 +718,9 @@ $("product-form").addEventListener("submit", async (event) => {
     message(
       "product-message",
       "Error al guardar: " +
-        (result?.error?.message || "No se pudo generar un identificador único para el producto.")
+        (result?.error?.message ||
+          "No se pudo generar un identificador único para el producto.")
     );
-
     return;
   }
 
@@ -573,34 +731,19 @@ $("product-form").addEventListener("submit", async (event) => {
   clearImagePreview();
 
   await loadProducts();
+
   message("product-message", "Producto guardado correctamente.");
 });
 
-$("products-list").addEventListener("click", async (event) => {
-  const editId = event.target.dataset.editProduct;
-  const deleteId = event.target.dataset.deleteProduct;
+$("products-list")?.addEventListener("click", async (event) => {
+  const button = event.target.closest("button");
+  if (!button) return;
+
+  const editId = button.dataset.editProduct;
+  const deleteId = button.dataset.deleteProduct;
 
   if (editId) {
-    const product = products.find((item) => item.id === editId);
-    if (!product) return;
-
-    $("product-id").value = product.id;
-    $("product-name").value = product.name;
-    $("product-description").value = product.description || "";
-    $("product-price").value = product.price ?? "";
-    $("product-price-usd").value = product.price_usd ?? "";
-    $("product-category").value = product.category_id || "";
-    $("product-soldout").checked = !product.is_available;
-    $("product-active").checked = product.is_active;
-
-    clearImagePreview();
-
-    if (product.image_path) {
-      showImagePreview(publicImage(product.image_path));
-    }
-
-    $("product-form-title").textContent = "Editar producto";
-    $("product-form").classList.remove("hidden");
+    openProductEditor(editId);
   }
 
   if (deleteId && confirm("¿Eliminar este producto?")) {
@@ -623,6 +766,7 @@ $("products-list").addEventListener("click", async (event) => {
     }
 
     await loadProducts();
+    await loadOffers();
   }
 });
 
@@ -635,12 +779,18 @@ async function loadProducts() {
     .order("created_at", { ascending: false });
 
   if (error) {
-    message("product-message", "Error al cargar productos: " + error.message);
+    message(
+      "product-message",
+      "Error al cargar productos: " + error.message
+    );
     return;
   }
 
   products = data || [];
+
   renderProducts();
+  fillOfferProducts();
+  renderGlobalSearch();
 }
 
 // ---------- OFERTAS ----------
@@ -652,16 +802,23 @@ async function loadOffers() {
     .order("created_at", { ascending: false });
 
   if (error) {
-    message("offer-message", "Error al cargar ofertas: " + error.message);
+    message(
+      "offer-message",
+      "Error al cargar ofertas: " + error.message
+    );
     return;
   }
 
   offers = data || [];
+
   renderOffers();
+  renderGlobalSearch();
 }
 
 function renderOffers() {
   const container = $("offers-list");
+
+  if (!container) return;
 
   if (!offers.length) {
     container.textContent = "Todavía no hay ofertas.";
@@ -672,16 +829,29 @@ function renderOffers() {
     <div class="item-row">
       <div class="item-info">
         <strong>${escapeHTML(offer.title)}</strong>
-        <small>${escapeHTML(offer.products?.name || "Producto")}</small>
-        <small>${Number(offer.discount_percent)}% de descuento</small>
+
+        <small>
+          ${escapeHTML(offer.products?.name || "Producto")}
+        </small>
+
+        <small>
+          ${Number(offer.discount_percent)}% de descuento
+        </small>
+
         <small>
           ${offer.is_active ? "Activa" : "Inactiva"}
         </small>
       </div>
+
       <div class="item-actions">
-        <button data-edit-offer="${offer.id}">Editar</button>
+        <button data-edit-offer="${offer.id}">
+          Editar
+        </button>
+
         <button class="danger"
-          data-delete-offer="${offer.id}">Eliminar</button>
+          data-delete-offer="${offer.id}">
+          Eliminar
+        </button>
       </div>
     </div>
   `).join("");
@@ -691,14 +861,20 @@ function fillOfferProducts() {
   const select = $("offer-product");
   if (!select) return;
 
+  const previousValue = select.value;
+
   select.innerHTML = products.map((product) => `
     <option value="${product.id}">
       ${escapeHTML(product.name)}
     </option>
   `).join("");
+
+  if (products.some((product) => product.id === previousValue)) {
+    select.value = previousValue;
+  }
 }
 
-$("new-offer-button").addEventListener("click", () => {
+$("new-offer-button")?.addEventListener("click", () => {
   $("offer-form").reset();
   $("offer-id").value = "";
   $("offer-active").checked = true;
@@ -709,21 +885,44 @@ $("new-offer-button").addEventListener("click", () => {
   message("offer-message", "");
 });
 
-$("cancel-offer").addEventListener("click", () => {
+$("cancel-offer")?.addEventListener("click", () => {
   $("offer-form").classList.add("hidden");
 });
 
-$("offer-form").addEventListener("submit", async (event) => {
+$("offer-form")?.addEventListener("submit", async (event) => {
   event.preventDefault();
 
   const id = $("offer-id").value;
+
+  const startValue = $("offer-start").value;
+  const endValue = $("offer-end").value;
+
+  if (!startValue || !endValue) {
+    message("offer-message", "Introduce las fechas de la oferta.");
+    return;
+  }
+
+  const startDate = new Date(startValue);
+  const endDate = new Date(endValue);
+
+  if (
+    Number.isNaN(startDate.getTime()) ||
+    Number.isNaN(endDate.getTime()) ||
+    endDate <= startDate
+  ) {
+    message(
+      "offer-message",
+      "La fecha de finalización debe ser posterior a la de inicio."
+    );
+    return;
+  }
 
   const record = {
     product_id: $("offer-product").value,
     title: $("offer-title").value.trim(),
     discount_percent: Number($("offer-discount").value),
-    start_at: new Date($("offer-start").value).toISOString(),
-    end_at: new Date($("offer-end").value).toISOString(),
+    start_at: startDate.toISOString(),
+    end_at: endDate.toISOString(),
     is_active: $("offer-active").checked
   };
 
@@ -745,31 +944,55 @@ $("offer-form").addEventListener("submit", async (event) => {
     : await db.from("offers").insert(record);
 
   if (result.error) {
-    message("offer-message", "Error al guardar: " + result.error.message);
+    message(
+      "offer-message",
+      "Error al guardar: " + result.error.message
+    );
     return;
   }
 
   $("offer-form").classList.add("hidden");
+
   await loadOffers();
+
   message("offer-message", "Oferta guardada correctamente.");
 });
 
-$("offers-list").addEventListener("click", async (event) => {
-  const editId = event.target.dataset.editOffer;
-  const deleteId = event.target.dataset.deleteOffer;
+function openOfferEditor(id) {
+  const offer = offers.find((item) => item.id === id);
+  if (!offer) return;
+
+  fillOfferProducts();
+
+  $("offer-id").value = offer.id;
+  $("offer-product").value = offer.product_id;
+  $("offer-title").value = offer.title;
+  $("offer-discount").value = offer.discount_percent;
+  $("offer-start").value = offer.start_at.slice(0, 16);
+  $("offer-end").value = offer.end_at.slice(0, 16);
+  $("offer-active").checked = offer.is_active;
+
+  $("offer-form").classList.remove("hidden");
+
+  message("offer-message", "");
+
+  activateTab("offers");
+
+  $("offer-form").scrollIntoView({
+    behavior: "smooth",
+    block: "start"
+  });
+}
+
+$("offers-list")?.addEventListener("click", async (event) => {
+  const button = event.target.closest("button");
+  if (!button) return;
+
+  const editId = button.dataset.editOffer;
+  const deleteId = button.dataset.deleteOffer;
 
   if (editId) {
-    const offer = offers.find((item) => item.id === editId);
-    if (!offer) return;
-
-    $("offer-id").value = offer.id;
-    $("offer-product").value = offer.product_id;
-    $("offer-title").value = offer.title;
-    $("offer-discount").value = offer.discount_percent;
-    $("offer-start").value = offer.start_at.slice(0, 16);
-    $("offer-end").value = offer.end_at.slice(0, 16);
-    $("offer-active").checked = offer.is_active;
-    $("offer-form").classList.remove("hidden");
+    openOfferEditor(editId);
   }
 
   if (deleteId && confirm("¿Eliminar esta oferta?")) {
@@ -787,6 +1010,209 @@ $("offers-list").addEventListener("click", async (event) => {
   }
 });
 
+// ---------- BUSCADOR GENERAL ----------
+
+function renderGlobalSearch() {
+  const input = $("global-search-input");
+  const resultsContainer = $("global-search-results");
+
+  if (!input || !resultsContainer) return;
+
+  const query = normalizeSearch(input.value);
+
+  if (!query) {
+    resultsContainer.innerHTML = "";
+    return;
+  }
+
+  const matchingProducts = products.filter((product) => {
+    const category = categories.find(
+      (item) => item.id === product.category_id
+    );
+
+    const searchable = [
+      product.name,
+      product.description,
+      category?.name,
+      category?.description,
+      product.price,
+      product.price_usd
+    ].join(" ");
+
+    return normalizeSearch(searchable).includes(query);
+  });
+
+  const matchingCategories = categories.filter((category) => {
+    const searchable = [
+      category.name,
+      category.description
+    ].join(" ");
+
+    return normalizeSearch(searchable).includes(query);
+  });
+
+  const matchingOffers = offers.filter((offer) => {
+    const searchable = [
+      offer.title,
+      offer.products?.name,
+      offer.discount_percent
+    ].join(" ");
+
+    return normalizeSearch(searchable).includes(query);
+  });
+
+  const total =
+    matchingProducts.length +
+    matchingCategories.length +
+    matchingOffers.length;
+
+  if (!total) {
+    resultsContainer.innerHTML = `
+      <p class="search-empty">
+        No se encontraron resultados para
+        "<strong>${escapeHTML(input.value)}</strong>".
+      </p>
+    `;
+    return;
+  }
+
+  let html = `
+    <p>
+      <strong>${total}</strong>
+      resultado${total === 1 ? "" : "s"} encontrado${total === 1 ? "" : "s"}.
+    </p>
+  `;
+
+  if (matchingProducts.length) {
+    html += `
+      <div class="search-result-group">
+        <h4>Productos (${matchingProducts.length})</h4>
+
+        ${matchingProducts.map((product) => `
+          <div class="search-result">
+            <div class="search-result-info">
+              <strong>${escapeHTML(product.name)}</strong>
+              <small>
+                ${escapeHTML(
+                  product.categories?.name ||
+                  categories.find((item) => item.id === product.category_id)?.name ||
+                  "Sin categoría"
+                )}
+                · ${escapeHTML(formatPrices(product))}
+              </small>
+            </div>
+
+            <button
+              type="button"
+              data-search-type="product"
+              data-search-id="${product.id}">
+              Abrir
+            </button>
+          </div>
+        `).join("")}
+      </div>
+    `;
+  }
+
+  if (matchingCategories.length) {
+    html += `
+      <div class="search-result-group">
+        <h4>Categorías (${matchingCategories.length})</h4>
+
+        ${matchingCategories.map((category) => `
+          <div class="search-result">
+            <div class="search-result-info">
+              <strong>${escapeHTML(category.name)}</strong>
+              <small>
+                ${category.is_active ? "Activa" : "Inactiva"}
+              </small>
+            </div>
+
+            <button
+              type="button"
+              data-search-type="category"
+              data-search-id="${category.id}">
+              Abrir
+            </button>
+          </div>
+        `).join("")}
+      </div>
+    `;
+  }
+
+  if (matchingOffers.length) {
+    html += `
+      <div class="search-result-group">
+        <h4>Ofertas (${matchingOffers.length})</h4>
+
+        ${matchingOffers.map((offer) => `
+          <div class="search-result">
+            <div class="search-result-info">
+              <strong>${escapeHTML(offer.title)}</strong>
+              <small>
+                ${escapeHTML(offer.products?.name || "Producto")}
+                · ${Number(offer.discount_percent)}% de descuento
+              </small>
+            </div>
+
+            <button
+              type="button"
+              data-search-type="offer"
+              data-search-id="${offer.id}">
+              Abrir
+            </button>
+          </div>
+        `).join("")}
+      </div>
+    `;
+  }
+
+  resultsContainer.innerHTML = html;
+}
+
+if ($("global-search-input")) {
+  $("global-search-input").addEventListener("input", () => {
+    renderGlobalSearch();
+  });
+}
+
+if ($("global-search-results")) {
+  $("global-search-results").addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-search-type]");
+    if (!button) return;
+
+    const type = button.dataset.searchType;
+    const id = button.dataset.searchId;
+
+    if (type === "product") {
+      openProductEditor(id);
+    }
+
+    if (type === "category") {
+      const category = categories.find((item) => item.id === id);
+      if (!category) return;
+
+      activateTab("categories");
+
+      $("category-id").value = category.id;
+      $("category-name").value = category.name;
+      $("category-description").value = category.description || "";
+      $("category-active").checked = category.is_active;
+
+      $("category-form").classList.remove("hidden");
+
+      $("category-form").scrollIntoView({
+        behavior: "smooth",
+        block: "start"
+      });
+    }
+
+    if (type === "offer") {
+      openOfferEditor(id);
+    }
+  });
+}
+
 // ---------- INICIO ----------
 
-checkAdmin();
+verifyAdminSession();
