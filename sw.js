@@ -1,7 +1,7 @@
 
 "use strict";
 
-const CACHE_NAME = "kelebek-admin-cache"; 
+const CACHE_NAME = "kelebek-admin-cache-v2";
 
 const APP_FILES = [
   "./",
@@ -13,8 +13,8 @@ const APP_FILES = [
   "./js/install.js",
   "./icons/favicon.png",
   "./icons/logo-app.png",
-  "./icons/icon-192.png",
-  "./icons/icon-512.png"
+  "./icons/icon-192x192.png",
+  "./icons/icon-512x512.png"
 ];
 
 // INSTALACIÓN
@@ -59,6 +59,7 @@ self.addEventListener("fetch", (event) => {
           const cache = await caches.open(CACHE_NAME);
           await cache.put(request, response.clone());
         }
+
         return response;
       })
       .catch(async () => {
@@ -70,7 +71,9 @@ self.addEventListener("fetch", (event) => {
           return caches.match("./index.html");
         }
 
-        return new Response("Sin conexión", { status: 503 });
+        return new Response("Sin conexión", {
+          status: 503
+        });
       })
   );
 });
